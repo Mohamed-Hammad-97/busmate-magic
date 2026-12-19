@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { isEmployeeAllowedForSchoolRoute } from "../_shared/route-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,21 +29,21 @@ serve(async (req) => {
     if (userErr || !userData?.user) return json({ error: "Unauthorized" }, 401);
     const userId = userData.user.id;
 
-    // Staff only
-    const { data: roleRow } = await admin
-      .from("user_roles").select("role").eq("user_id", userId).limit(1).maybeSingle();
-    if (!roleRow) return json({ error: "Staff access required" }, 403);
+    const body = await req.json().catch(() => ({}));
+    const routeId = typeof body?.routeId === "string" ? body.routeId : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(routeId)) {
+      return json({ error: "A valid routeId is required" }, 400);
+    }
+
+    const { data: route } = await admin
+      .from("routes").select("id, name, supervisor_id, schools(city)").eq("id", routeId).maybeSingle();
+    if (!route) return json({ error: "Route not found" }, 404);
+    if (!(await isEmployeeAllowedForSchoolRoute(admin, userId, route, ["operations", "customer_support"]))) {
+      return json({ error: "Operations or customer support access to this route is required" }, 403);
+    }
 
     const { data: employee } = await admin
       .from("employees").select("id").eq("user_id", userId).maybeSingle();
-
-    const body = await req.json().catch(() => ({}));
-    const routeId = body?.routeId as string | undefined;
-    if (!routeId) return json({ error: "routeId is required" }, 400);
-
-    const { data: route } = await admin
-      .from("routes").select("id, name, supervisor_id").eq("id", routeId).maybeSingle();
-    if (!route) return json({ error: "Route not found" }, 404);
 
     // Idempotent: reuse an existing group for this line
     const { data: existing } = await admin

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { isEmployeeAllowedForSchoolRoute } from "../_shared/route-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,11 +33,13 @@ serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const routeId = typeof body?.routeId === "string" ? body.routeId : "";
-    if (!routeId) return json({ code: "BAD_REQUEST", error: "routeId is required" }, 400);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(routeId)) {
+      return json({ code: "BAD_REQUEST", error: "A valid routeId is required" }, 400);
+    }
 
     const { data: route } = await admin
       .from("routes")
-      .select("id, driver_id, supervisor_id, is_active")
+      .select("id, driver_id, supervisor_id, is_active, schools(city)")
       .eq("id", routeId)
       .maybeSingle();
     if (!route) return json({ code: "NOT_FOUND", error: "Route not found" }, 404);
@@ -49,9 +52,7 @@ serve(async (req) => {
       .eq("is_active", true)
       .maybeSingle();
 
-    const { data: roleRow } = await admin
-      .from("user_roles").select("role").eq("user_id", userId).limit(1).maybeSingle();
-    const isEmployee = !!roleRow;
+    const isEmployee = await isEmployeeAllowedForSchoolRoute(admin, userId, route);
 
     const today = new Date().toISOString().slice(0, 10);
     let isCovering = false;

@@ -114,11 +114,16 @@ const StudentRegistrationForm: React.FC = () => {
   const submitMutation = useMutation({
     mutationFn: async () => {
      const run = async (otpCode?: string): Promise<any> => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (sessionData.session?.access_token) {
+        headers.Authorization = `Bearer ${sessionData.session.access_token}`;
+      }
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-register`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             student_name: formData.student_name,
             parent_name: formData.parent_name,
@@ -148,7 +153,9 @@ const StudentRegistrationForm: React.FC = () => {
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || 'Registration failed');
+        throw new Error(data.code === 'PARENT_AUTH_REQUIRED'
+          ? 'Please sign in to the existing parent account before adding another child.'
+          : data.error || 'Registration failed');
       }
       return data;
      };

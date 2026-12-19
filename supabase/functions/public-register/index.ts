@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { ownsParentAccount } from "../_shared/registration-authorization.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -83,7 +84,6 @@ serve(async (req) => {
     data.mother_phone = data.mother_phone ? normalizePhone(data.mother_phone) : data.mother_phone;
     data.emergency_phone = normalizePhone(data.emergency_phone);
     data.payment_phone = normalizePhone(data.payment_phone);
-    console.log("Received registration request for:", data.student_name);
 
     // Validate required fields
     if (!data.student_name?.trim()) {
@@ -197,6 +197,33 @@ serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
+    // A public registration may create a new family, but an existing family
+    // can only receive another child from one of that family's signed-in users.
+    const authorizedParentIds = new Set<string>();
+    const authHeader = req.headers.get("Authorization");
+    if (authHeader) {
+      const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+      if (!tokenMatch) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: authData, error: authError } = await supabase.auth.getUser(tokenMatch[1]);
+      if (authError || !authData.user) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { data: ownedParentIds, error: ownershipError } = await supabase.rpc(
+        "get_user_parent_ids",
+        { _user_id: authData.user.id },
+      );
+      if (ownershipError) throw new Error("Could not verify parent ownership");
+      for (const id of ownedParentIds ?? []) authorizedParentIds.add(id);
+    }
+
     // "Other school" submissions go to a separate review queue
     if (isOtherSchool) {
       const { error: otherError } = await supabase
@@ -266,7 +293,12 @@ serve(async (req) => {
 
     if (existingParent) {
       // Existing parent - add another child registration
-      console.log("Existing parent found by phone, adding new registration:", data.father_phone);
+      if (!ownsParentAccount(existingParent.id, authorizedParentIds)) {
+        return new Response(JSON.stringify({
+          code: "PARENT_AUTH_REQUIRED",
+          error: "Please sign in to the existing parent account before adding another child.",
+        }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
       parentId = existingParent.id;
     } else {
       // Check for duplicate national ID (only for new parents, and only if national_id provided)
@@ -279,7 +311,12 @@ serve(async (req) => {
 
         if (existingByNationalId) {
           // Same national ID but different phone - use existing parent
-          console.log("National ID already registered");
+          if (!ownsParentAccount(existingByNationalId.id, authorizedParentIds)) {
+            return new Response(JSON.stringify({
+              code: "PARENT_AUTH_REQUIRED",
+              error: "Please sign in to the existing parent account before adding another child.",
+            }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          }
           parentId = existingByNationalId.id;
         }
       }
@@ -364,8 +401,6 @@ serve(async (req) => {
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-
-    console.log("Registration completed successfully for:", data.student_name);
 
     return new Response(
       JSON.stringify({ success: true, message: "Registration submitted successfully" }),

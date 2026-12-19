@@ -85,25 +85,15 @@ Deno.serve(async (req) => {
 
     // Forgot password - public action
     if (action === "forgot-password-request") {
-      const { email: reqEmail } = data || {};
-      if (!reqEmail) {
+      const reqEmail = typeof data?.email === "string" ? data.email.trim().toLowerCase() : "";
+      if (!reqEmail || reqEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reqEmail)) {
         return new Response(JSON.stringify({ error: "Missing email" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       const sbPublic = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-      const { data: companyAccount } = await sbPublic
-        .from("company_accounts")
-        .select("id, email, full_name, company_id, companies(name)")
-        .eq("email", reqEmail.toLowerCase())
-        .maybeSingle();
-
-      if (companyAccount) {
-        await sbPublic.from("company_notifications").insert({
-          company_id: companyAccount.company_id,
-          notification_type: "password_reset_request",
-          title: "Password Reset Request",
-          message: `${companyAccount.full_name} (${companyAccount.email}) from ${(companyAccount as any).companies?.name || 'Unknown'} has requested a password reset.`,
-          metadata: { account_id: companyAccount.id, email: companyAccount.email },
-        });
+      const { error: requestError } = await sbPublic.rpc("request_company_password_reset", { _email: reqEmail });
+      if (requestError) {
+        console.error("Company password reset request could not be recorded.");
+        return new Response(JSON.stringify({ error: "Request could not be processed" }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }

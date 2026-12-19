@@ -231,6 +231,7 @@ export type Database = {
           id: string
           is_active: boolean
           password_hash: string
+          password_reset_requested_at: string | null
           permissions: NonNullable<Json>
           phone: string | null
           role: string
@@ -245,6 +246,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           password_hash: string
+          password_reset_requested_at?: string | null
           permissions?: NonNullable<Json>
           phone?: string | null
           role?: string
@@ -258,6 +260,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           password_hash?: string
+          password_reset_requested_at?: string | null
           permissions?: NonNullable<Json>
           phone?: string | null
           role?: string
@@ -3040,6 +3043,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_manage_school_payroll: {
+        Args: {
+          _driver_ids: string[]
+          _route_id: string
+          _supervisor_ids: string[]
+          _user_id: string
+        }
+        Returns: boolean
+      }
       can_read_conversation: {
         Args: { _conversation_id: string; _user_id: string }
         Returns: boolean
@@ -3155,6 +3167,10 @@ export type Database = {
         Returns: boolean
       }
       reopen_daily_line_trip: { Args: { _trip_id: string }; Returns: undefined }
+      request_company_password_reset: {
+        Args: { _email: string }
+        Returns: undefined
+      }
       request_daily_line_stop: {
         Args: { _booking_id: string }
         Returns: undefined
