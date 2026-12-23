@@ -11,8 +11,6 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
 
-const invalidCredentials = () => json({ code: 'INVALID_CREDENTIALS', error: 'Invalid phone or password' }, 401)
-
 // Keep only digits and drop Egyptian country prefix / leading zero
 function normalize(phone: unknown): string {
   const digits = String(phone ?? '').replace(/\D/g, '')
@@ -54,19 +52,20 @@ Deno.serve(async (req) => {
     })
 
     if (matches.length === 0) {
-      return invalidCredentials()
+      return json({ code: 'NOT_FOUND', error: 'No account for this phone' }, 404)
     }
 
     // Prefer an active account when several records share the number
     const account = matches.find((a: any) => a.is_active) ?? matches[0]
 
     if (!account.is_active) {
-      return invalidCredentials()
+      return json({ code: 'INACTIVE', error: 'Account disabled' }, 403)
     }
 
     const { data: userRes, error: userErr } = await supabase.auth.admin.getUserById(account.user_id)
     if (userErr || !userRes?.user?.email) {
-      return invalidCredentials()
+      console.error('auth user missing for account:', account.id)
+      return json({ code: 'NOT_FOUND', error: 'No login for this account' }, 404)
     }
 
     // Verify the password server-side; the login email is never returned.
@@ -80,7 +79,9 @@ Deno.serve(async (req) => {
       password,
     })
     if (signInErr || !signIn?.session) {
-      return invalidCredentials()
+      const status = (signInErr as any)?.status
+      if (status === 429) return json({ code: 'RATE_LIMITED', error: 'Too many attempts' }, 429)
+      return json({ code: 'WRONG_PASSWORD', error: 'Invalid credentials' }, 401)
     }
 
     return json({

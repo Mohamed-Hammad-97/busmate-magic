@@ -347,10 +347,9 @@ export function DriverAuthProvider({ children }: { children: React.ReactNode }) 
           e.code = c;
           return { error: e };
         };
-        if (code === "INVALID_CREDENTIALS") return fail("رقم الهاتف أو كلمة المرور غير صحيحة.", "INVALID_CREDENTIALS");
-        if (code === "NOT_FOUND") return fail("رقم الهاتف أو كلمة المرور غير صحيحة.", "INVALID_CREDENTIALS");
-        if (code === "INACTIVE") return fail("رقم الهاتف أو كلمة المرور غير صحيحة.", "INVALID_CREDENTIALS");
-        if (code === "WRONG_PASSWORD") return fail("رقم الهاتف أو كلمة المرور غير صحيحة.", "INVALID_CREDENTIALS");
+        if (code === "NOT_FOUND") return fail("لا يوجد حساب بهذا الرقم. تواصل مع إدارة التشغيل.", "NOT_FOUND");
+        if (code === "INACTIVE") return fail("هذا الحساب معطل. تواصل مع إدارة التشغيل.", "INACTIVE");
+        if (code === "WRONG_PASSWORD") return fail("كلمة المرور غير صحيحة.", "WRONG_PASSWORD");
         if (code === "RATE_LIMITED") return fail("محاولات كثيرة. انتظر قليلاً ثم حاول مرة أخرى.", "RATE_LIMITED");
       } else if (data?.session?.access_token) {
         serverSession = data.session;

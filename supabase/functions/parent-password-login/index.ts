@@ -47,6 +47,7 @@ serve(async (req) => {
     // Resolve the family so any of its numbers reaches the same account,
     // while the password itself belongs to the entered number only.
     const family = await resolveParentFamily(supabase, cleanPhone);
+    await unifyFamilyId(supabase, family);
 
     const loginRow =
       family.rows.find((r) => r.user_id && r.id === family.primary?.id) ??
@@ -55,6 +56,12 @@ serve(async (req) => {
 
     if (!loginRow?.user_id) {
       return json(OTP_FALLBACK);
+    }
+
+    const familyHasRegistration = family.rows.some(hasCurrentRegistration);
+    const anyActive = family.rows.some((r) => r.is_active !== false);
+    if (!anyActive && !familyHasRegistration) {
+      return json({ error: "تم تعطيل هذا الحساب. تواصل مع الإدارة" }, 403);
     }
 
     // 1) Per-phone credential (the new, per-parent password)
@@ -107,15 +114,6 @@ serve(async (req) => {
 
     if (!authorized) {
       return json(OTP_FALLBACK);
-    }
-
-    // Do not change family records or reveal disabled status until the caller
-    // has proved control of the phone's password.
-    await unifyFamilyId(supabase, family);
-    const familyHasRegistration = family.rows.some(hasCurrentRegistration);
-    const anyActive = family.rows.some((r) => r.is_active !== false);
-    if (!anyActive && !familyHasRegistration) {
-      return json({ error: "تم تعطيل هذا الحساب. تواصل مع الإدارة" }, 403);
     }
 
     // Mint a session for the family's single login without touching the

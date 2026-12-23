@@ -10,7 +10,6 @@ import { Loader2, Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { z } from "zod";
 import { LanguageSwitcher } from "@/components/layout/LanguageSwitcher";
 import seaterLogo from '@/assets/seater-logo.jpg';
-import { safeInternalRedirect } from "@/lib/safeInternalRedirect";
 
 const loginSchema = z.object({
   email: z.string().email("Invalid email address"),
@@ -31,7 +30,7 @@ export default function Auth() {
 
   // Redirect back to OAuth consent (AI assistant connection) if requested
   const nextParam = new URLSearchParams(location.search).get("next");
-  const safeNext = safeInternalRedirect(nextParam, window.location.origin);
+  const safeNext = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : null;
   if (!authLoading && user && safeNext) {
     window.location.replace(safeNext);
     return null;

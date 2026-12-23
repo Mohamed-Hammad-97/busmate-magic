@@ -155,13 +155,6 @@
       "when": 1792386388854,
       "tag": "0021_reopen_daily_line_trip",
       "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "7",
-      "when": 1797675922716,
-      "tag": "0022_restrict_staff_pay_and_public_requests",
-      "breakpoints": true
     }
   ]
 }

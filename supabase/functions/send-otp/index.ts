@@ -47,6 +47,7 @@ const handler = async (req: Request): Promise<Response> => {
       .gte("created_at", tenMinutesAgo);
 
     if (recentRequests && recentRequests.length >= 3) {
+      console.log("Rate limit hit for phone:", cleanPhone);
       return new Response(
         JSON.stringify({ error: "Too many OTP requests. Please wait before trying again." }),
         { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
