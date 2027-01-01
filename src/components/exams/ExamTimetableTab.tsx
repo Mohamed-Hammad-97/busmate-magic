@@ -12,26 +12,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isEligibleExamRegistration, isExamStudentIncluded } from "@/lib/examPlanning";
+import { useCity } from "@/contexts/CityContext";
+import { matchesCity } from "@/lib/cityMatch";
+import { fetchAllExamRows } from "@/lib/examQueries";
 
 const db = supabase as any;
 type ExamForm = { schoolId: string; grade: string; name: string; date: string; time: string; notes: string };
 const emptyForm = (): ExamForm => ({ schoolId: "", grade: "", name: "", date: "", time: "", notes: "" });
 
 async function loadAllActiveRegistrations() {
-  const pageSize = 1000;
-  let from = 0;
-  const all: any[] = [];
-  while (true) {
-    const { data, error } = await db.from("registrations")
-      .select("id, student_name, school_id, grade, status, schools(name)")
+  return fetchAllExamRows((from, to) => db.from("registrations")
+      .select("id, student_name, school_id, grade, status, schools(name, city)")
       .in("status", ["pending_fees", "complete"])
       .order("student_name")
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    all.push(...(data || []));
-    if ((data || []).length < pageSize) return all;
-    from += pageSize;
-  }
+      .order("id")
+      .range(from, to));
 }
 
 function displayDate(value: string, isRtl: boolean) {
@@ -42,6 +37,7 @@ function displayDate(value: string, isRtl: boolean) {
 
 export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
   const qc = useQueryClient();
+  const { selectedCity } = useCity();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [studentsOpen, setStudentsOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
@@ -50,24 +46,25 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
   const [form, setForm] = useState<ExamForm>(emptyForm());
 
   const { data: schools = [], isLoading: loadingSchools } = useQuery({
-    queryKey: ["exam-active-schools"],
+    queryKey: ["exam-active-schools", selectedCity],
     queryFn: async () => {
       const { data, error } = await db.from("schools").select("id, name, city").eq("is_active", true).order("name");
       if (error) throw error;
       return data || [];
     },
   });
+  const visibleSchools = useMemo(() => schools.filter((school: any) => matchesCity(school.city, selectedCity)), [schools, selectedCity]);
 
   const { data: schedules = [], isLoading, error: scheduleError } = useQuery({
     queryKey: ["exam-schedules"],
     queryFn: async () => {
-      const { data, error } = await db.from("exam_schedules")
+      return fetchAllExamRows((from, to) => db.from("exam_schedules")
         .select("*, schools(id, name, city)")
-        .order("exam_date", { ascending: true }).order("exam_time", { ascending: true });
-      if (error) throw error;
-      return data || [];
+        .order("exam_date", { ascending: true }).order("exam_time", { ascending: true }).order("id")
+        .range(from, to));
     },
   });
+  const visibleSchedules = useMemo(() => schedules.filter((schedule: any) => matchesCity(schedule.schools?.city, selectedCity)), [schedules, selectedCity]);
 
   const saveSchedule = useMutation({
     mutationFn: async () => {
@@ -115,15 +112,14 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
   const openStudents = (schedule: any) => { setSelectedSchedule(schedule); setSearch(""); setStudentsOpen(true); };
 
   const { data: studentData, isLoading: loadingStudents } = useQuery({
-    queryKey: ["exam-schedule-students", selectedSchedule?.id],
+    queryKey: ["exam-schedule-students", selectedSchedule?.id, selectedCity],
     enabled: studentsOpen && !!selectedSchedule,
     queryFn: async () => {
-      const [registrations, exceptionResult] = await Promise.all([
+      const [registrations, exceptionRows] = await Promise.all([
         loadAllActiveRegistrations(),
-        db.from("exam_schedule_student_exceptions").select("id, registration_id, included").eq("schedule_id", selectedSchedule.id),
+        fetchAllExamRows((from, to) => db.from("exam_schedule_student_exceptions").select("id, registration_id, included").eq("schedule_id", selectedSchedule.id).order("id").range(from, to)),
       ]);
-      if (exceptionResult.error) throw exceptionResult.error;
-      const exceptions = new Map((exceptionResult.data || []).map((row: any) => [row.registration_id, row]));
+      const exceptions = new Map(exceptionRows.map((row: any) => [row.registration_id, row]));
       return { registrations, exceptions };
     },
   });
@@ -141,10 +137,11 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
         return { registration, exception, defaultIncluded, included: isExamStudentIncluded(schedule, registration, exception) };
       })
       .filter(({ registration, defaultIncluded, included }: any) => {
+        if (!matchesCity(registration.schools?.city, selectedCity)) return false;
         if (q) return `${registration.student_name} ${registration.grade} ${registration.schools?.name}`.toLocaleLowerCase().includes(q);
         return defaultIncluded || included;
       });
-  }, [search, selectedSchedule, studentData]);
+  }, [search, selectedCity, selectedSchedule, studentData]);
 
   const updateException = useMutation({
     mutationFn: async ({ registration, included, exception, defaultIncluded }: { registration: any; included: boolean; exception: any; defaultIncluded: boolean }) => {
@@ -163,7 +160,7 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
       if (error) throw error;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["exam-schedule-students", selectedSchedule?.id] });
+      qc.invalidateQueries({ queryKey: ["exam-schedule-students", selectedSchedule?.id, selectedCity] });
       toast.success(isRtl ? "تم تحديث الطالب" : "Student timetable updated");
     },
     onError: (error: any) => toast.error(error.message),
@@ -188,8 +185,8 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
           <p className="font-semibold">{isRtl ? "لا توجد امتحانات مضافة" : "No exams added yet"}</p>
           <p className="mt-1 text-sm text-muted-foreground">{isRtl ? "أضف مواعيد الامتحانات حسب المدرسة والصف." : "Add exam dates by school and grade."}</p>
         </CardContent></Card>
-      ) : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {schedules.map((schedule: any) => <Card key={schedule.id} className="overflow-hidden border-border/70 shadow-sm">
+      ) : visibleSchedules.length === 0 ? <Card className="border-dashed"><CardContent className="py-10 text-center text-muted-foreground">{isRtl ? "لا توجد امتحانات في المدينة المحددة" : "No exams in the selected city"}</CardContent></Card> : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {visibleSchedules.map((schedule: any) => <Card key={schedule.id} className="overflow-hidden border-border/70 shadow-sm">
           <div className="h-1 bg-primary" />
           <CardHeader className="pb-3">
             <div className="flex items-start justify-between gap-3">
@@ -219,7 +216,7 @@ export function ExamTimetableTab({ isRtl }: { isRtl: boolean }) {
             <div className="space-y-2 sm:col-span-2"><Label>{isRtl ? "المدرسة" : "School"}</Label>
               <Select value={form.schoolId} onValueChange={(schoolId) => setForm((v) => ({ ...v, schoolId }))}>
                 <SelectTrigger><SelectValue placeholder={loadingSchools ? "…" : (isRtl ? "اختر المدرسة" : "Choose school")} /></SelectTrigger>
-                <SelectContent>{schools.map((school: any) => <SelectItem key={school.id} value={school.id}>{school.name} · {school.city}</SelectItem>)}</SelectContent>
+                <SelectContent>{visibleSchools.map((school: any) => <SelectItem key={school.id} value={school.id}>{school.name} · {school.city}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-2"><Label>{isRtl ? "الصف الدراسي" : "Grade"}</Label><Input value={form.grade} onChange={(e) => setForm((v) => ({ ...v, grade: e.target.value }))} placeholder={isRtl ? "مثال: الصف السادس" : "e.g. Grade 6"} /></div>

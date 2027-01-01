@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clock3, Pencil, Plus, Search, Trash2, Users, X } from "lucide-react";
+import { CalendarDays, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
@@ -10,26 +10,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { isEligibleExamRegistration, getTemporaryLineEndDate, isRunWithinTemporaryLine } from "@/lib/examPlanning";
+import { useCity } from "@/contexts/CityContext";
+import { matchesCity } from "@/lib/cityMatch";
+import { fetchAllExamRows } from "@/lib/examQueries";
 
 const db = supabase as any;
 type LineForm = { name: string; startDate: string; duration: string; driverId: string; supervisorId: string; notes: string };
 const emptyLineForm = (): LineForm => ({ name: "", startDate: "", duration: "1", driverId: "", supervisorId: "", notes: "" });
 
 async function loadActiveRegistrations() {
-  const pageSize = 1000;
-  let from = 0;
-  const all: any[] = [];
-  while (true) {
-    const { data, error } = await db.from("registrations")
-      .select("id, student_name, school_id, grade, status, schools(name)")
-      .in("status", ["pending_fees", "complete"]).order("student_name")
-      .range(from, from + pageSize - 1);
-    if (error) throw error;
-    all.push(...(data || []));
-    if ((data || []).length < pageSize) return all;
-    from += pageSize;
-  }
+  return fetchAllExamRows((from, to) => db.from("registrations")
+      .select("id, student_name, school_id, grade, status, schools(name, city)")
+      .in("status", ["pending_fees", "complete"]).order("student_name").order("id")
+      .range(from, to));
 }
 
 function showDate(value: string, isRtl: boolean) {
@@ -38,6 +33,7 @@ function showDate(value: string, isRtl: boolean) {
 
 export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
   const qc = useQueryClient();
+  const { selectedCity } = useCity();
   const [form, setForm] = useState<LineForm>(emptyLineForm());
   const [editing, setEditing] = useState<any>(null);
   const [runsLine, setRunsLine] = useState<any>(null);
@@ -46,41 +42,40 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
   const [rosterRun, setRosterRun] = useState<any>(null);
   const [studentSearch, setStudentSearch] = useState("");
 
-  const { data: drivers = [] } = useQuery({
+  const { data: allDrivers = [] } = useQuery({
     queryKey: ["exam-line-drivers"],
     queryFn: async () => {
-      const { data, error } = await db.from("drivers").select("id, full_name, phone, is_active").eq("is_active", true).order("full_name");
+      const { data, error } = await db.from("drivers").select("id, full_name, phone, city, belongs_to, is_active").eq("is_active", true).in("belongs_to", ["school", "both"]).order("full_name");
       if (error) throw error;
       return data || [];
     },
   });
-  const { data: supervisors = [] } = useQuery({
+  const { data: allSupervisors = [] } = useQuery({
     queryKey: ["exam-line-supervisors"],
     queryFn: async () => {
-      const { data, error } = await db.from("supervisors").select("id, full_name, phone, is_active").eq("is_active", true).order("full_name");
+      const { data, error } = await db.from("supervisors").select("id, full_name, phone, city, belongs_to, is_active").eq("is_active", true).in("belongs_to", ["school", "both"]).order("full_name");
       if (error) throw error;
       return data || [];
     },
   });
+  const drivers = useMemo(() => allDrivers.filter((driver: any) => matchesCity(driver.city, selectedCity)), [allDrivers, selectedCity]);
+  const supervisors = useMemo(() => allSupervisors.filter((supervisor: any) => matchesCity(supervisor.city, selectedCity)), [allSupervisors, selectedCity]);
   const { data: lines = [], isLoading, error: linesError } = useQuery({
     queryKey: ["exam-temporary-lines"],
     queryFn: async () => {
-      const { data, error } = await db.from("exam_temporary_lines").select("*").order("start_date", { ascending: false });
-      if (error) throw error;
-      return data || [];
+      return fetchAllExamRows((from, to) => db.from("exam_temporary_lines").select("*").order("start_date", { ascending: false }).order("id").range(from, to));
     },
   });
   const { data: runsData = [], isLoading: loadingRuns } = useQuery({
     queryKey: ["exam-line-runs", runsLine?.id],
     enabled: !!runsLine,
     queryFn: async () => {
-      const { data, error } = await db.from("exam_line_runs").select("*").eq("line_id", runsLine.id).order("run_date").order("departure_time");
-      if (error) throw error;
-      if (!data?.length) return [];
+      const data: any[] = await fetchAllExamRows((from, to) => db.from("exam_line_runs").select("*").eq("line_id", runsLine.id).order("run_date").order("departure_time").order("id").range(from, to));
+      if (!data.length) return [];
       const ids = data.map((run: any) => run.id);
-      const { data: assignments, error: assignmentsError } = await db.from("exam_run_students").select("run_id").in("run_id", ids);
-      if (assignmentsError) throw assignmentsError;
-      const counts = (assignments || []).reduce((result: Record<string, number>, row: any) => {
+      const assignments: any[] = await fetchAllExamRows((from, to) => db.from("exam_run_students")
+        .select("run_id, exam_line_runs!inner(line_id)").eq("exam_line_runs.line_id", runsLine.id).order("id").range(from, to));
+      const counts = assignments.reduce((result: Record<string, number>, row: any) => {
         result[row.run_id] = (result[row.run_id] || 0) + 1;
         return result;
       }, {});
@@ -137,24 +132,24 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
     onError: (error: any) => toast.error(error.message),
   });
 
-  const { data: rosterData, isLoading: loadingRoster } = useQuery({
-    queryKey: ["exam-run-roster", rosterRun?.id],
+  const { data: rosterData, isLoading: loadingRoster, error: rosterError } = useQuery({
+    queryKey: ["exam-run-roster", rosterRun?.id, selectedCity],
     enabled: !!rosterRun,
     queryFn: async () => {
-      const [registrations, assignmentResult] = await Promise.all([
+      const [registrations, assignments] = await Promise.all([
         loadActiveRegistrations(),
-        db.from("exam_run_students").select("id, registration_id").eq("run_id", rosterRun.id),
+        fetchAllExamRows((from, to) => db.from("exam_run_students").select("id, registration_id").eq("run_id", rosterRun.id).order("id").range(from, to)),
       ]);
-      if (assignmentResult.error) throw assignmentResult.error;
-      return { registrations, assignments: assignmentResult.data || [] };
+      return { registrations, assignments };
     },
   });
   const assignedByRegistration = useMemo(() => new Map((rosterData?.assignments || []).map((a: any) => [a.registration_id, a])), [rosterData]);
   const visibleStudents = useMemo(() => {
     const q = studentSearch.trim().toLocaleLowerCase();
     return (rosterData?.registrations || []).filter((r: any) => isEligibleExamRegistration(r))
+      .filter((r: any) => matchesCity(r.schools?.city, selectedCity))
       .filter((r: any) => !q || `${r.student_name} ${r.grade} ${r.schools?.name}`.toLocaleLowerCase().includes(q));
-  }, [rosterData, studentSearch]);
+  }, [rosterData, selectedCity, studentSearch]);
   const changeRoster = useMutation({
     mutationFn: async ({ registrationId, assignment, included }: { registrationId: string; assignment: any; included: boolean }) => {
       if (included) {
@@ -166,7 +161,7 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
       }
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["exam-run-roster", rosterRun?.id] });
+      qc.invalidateQueries({ queryKey: ["exam-run-roster", rosterRun?.id, selectedCity] });
       qc.invalidateQueries({ queryKey: ["exam-line-runs", runsLine?.id] });
     },
     onError: (error: any) => toast.error(error.message),
@@ -191,11 +186,11 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
           <div className="space-y-1.5"><Label>{isRtl ? "اسم الخط" : "Line name"}</Label><Input value={form.name} onChange={(e) => setForm((v) => ({ ...v, name: e.target.value }))} placeholder={isRtl ? "خط امتحانات صباحي" : "Morning exam line"} /></div>
           <div className="space-y-1.5"><Label>{isRtl ? "تاريخ البداية" : "Start date"}</Label><Input type="date" value={form.startDate} onChange={(e) => setForm((v) => ({ ...v, startDate: e.target.value }))} /></div>
           <div className="space-y-1.5"><Label>{isRtl ? "المدة بالأيام" : "Duration in days"}</Label><Input type="number" min="1" step="1" value={form.duration} onChange={(e) => setForm((v) => ({ ...v, duration: e.target.value }))} /></div>
-          <div className="space-y-1.5"><Label>{isRtl ? "السائق" : "Driver"}</Label><select aria-label={isRtl ? "السائق" : "Driver"} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.driverId} onChange={(e) => setForm((v) => ({ ...v, driverId: e.target.value }))}><option value="">{isRtl ? "اختر السائق" : "Choose driver"}</option>{drivers.map((d: any) => <option key={d.id} value={d.id}>{d.full_name}</option>)}</select></div>
-          <div className="space-y-1.5"><Label>{isRtl ? "المشرف" : "Supervisor"}</Label><select aria-label={isRtl ? "المشرف" : "Supervisor"} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.supervisorId} onChange={(e) => setForm((v) => ({ ...v, supervisorId: e.target.value }))}><option value="">{isRtl ? "اختر المشرف" : "Choose supervisor"}</option>{supervisors.map((s: any) => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></div>
+          <div className="space-y-1.5"><Label>{isRtl ? "السائق" : "Driver"}</Label><Select value={form.driverId} onValueChange={(driverId) => setForm((v) => ({ ...v, driverId }))}><SelectTrigger><SelectValue placeholder={isRtl ? "اختر السائق" : "Choose driver"} /></SelectTrigger><SelectContent>{drivers.map((d: any) => <SelectItem key={d.id} value={d.id}>{d.full_name}</SelectItem>)}</SelectContent></Select></div>
+          <div className="space-y-1.5"><Label>{isRtl ? "المشرف" : "Supervisor"}</Label><Select value={form.supervisorId} onValueChange={(supervisorId) => setForm((v) => ({ ...v, supervisorId }))}><SelectTrigger><SelectValue placeholder={isRtl ? "اختر المشرف" : "Choose supervisor"} /></SelectTrigger><SelectContent>{supervisors.map((s: any) => <SelectItem key={s.id} value={s.id}>{s.full_name}</SelectItem>)}</SelectContent></Select></div>
           <div className="space-y-1.5"><Label>{isRtl ? "ملاحظات" : "Notes"}</Label><Input value={form.notes} onChange={(e) => setForm((v) => ({ ...v, notes: e.target.value }))} /></div>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
-            <Button className="gap-2" disabled={!form.name.trim() || !form.startDate || !getTemporaryLineEndDate(form.startDate, Number(form.duration)) || saveLine.isPending} onClick={() => saveLine.mutate()}><Plus className="h-4 w-4" />{saveLine.isPending ? (isRtl ? "جارٍ الحفظ…" : "Saving…") : (editing ? (isRtl ? "حفظ التعديلات" : "Save changes") : (isRtl ? "إنشاء الخط" : "Create line"))}</Button>
+            <Button className="gap-2" disabled={!form.name.trim() || !form.startDate || !form.driverId || !form.supervisorId || !getTemporaryLineEndDate(form.startDate, Number(form.duration)) || saveLine.isPending} onClick={() => saveLine.mutate()}><Plus className="h-4 w-4" />{saveLine.isPending ? (isRtl ? "جارٍ الحفظ…" : "Saving…") : (editing ? (isRtl ? "حفظ التعديلات" : "Save changes") : (isRtl ? "إنشاء الخط" : "Create line"))}</Button>
             {editing && <Button variant="ghost" onClick={() => { setEditing(null); setForm(emptyLineForm()); }}>{isRtl ? "إلغاء" : "Cancel"}</Button>}
           </div>
         </CardContent>
@@ -204,8 +199,9 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
       {linesError && <Card className="border-destructive/40"><CardContent className="py-5 text-sm text-destructive">{isRtl ? "تعذر تحميل الخطوط المؤقتة" : "Could not load temporary lines"}</CardContent></Card>}
       {isLoading ? <Card><CardContent className="py-8 text-center text-muted-foreground">{isRtl ? "جارٍ التحميل…" : "Loading…"}</CardContent></Card> : lines.length === 0 ? <Card className="border-dashed"><CardContent className="py-10 text-center text-muted-foreground">{isRtl ? "لم يتم إنشاء خطوط مؤقتة بعد" : "No temporary exam lines yet"}</CardContent></Card> : <div className="grid gap-3 xl:grid-cols-2">
         {lines.map((line: any) => {
-          const driver = drivers.find((d: any) => d.id === line.driver_id);
-          const supervisor = supervisors.find((s: any) => s.id === line.supervisor_id);
+          const driver = allDrivers.find((d: any) => d.id === line.driver_id);
+          const supervisor = allSupervisors.find((s: any) => s.id === line.supervisor_id);
+          if (selectedCity !== "all" && !matchesCity(driver?.city, selectedCity) && !matchesCity(supervisor?.city, selectedCity)) return null;
           const endDate = getTemporaryLineEndDate(line.start_date, line.duration_days);
           return <Card key={line.id} className="overflow-hidden shadow-sm">
             <div className="h-1 bg-primary/80" />
@@ -251,7 +247,7 @@ export function TemporaryExamLinesTab({ isRtl }: { isRtl: boolean }) {
           <DialogHeader><DialogTitle>{isRtl ? "قائمة طلاب المغادرة" : "Departure student roster"}{rosterRun ? ` · ${showDate(rosterRun.run_date, isRtl)} ${rosterRun.departure_time?.slice(0, 5)}` : ""}</DialogTitle></DialogHeader>
           <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input className="pl-9" value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder={isRtl ? "ابحث بالاسم أو المدرسة أو الصف" : "Search student, school, or grade"} /></div>
           <div className="max-h-[58vh] space-y-2 overflow-y-auto pr-1">
-            {loadingRoster ? <p className="py-8 text-center text-muted-foreground">{isRtl ? "جارٍ تحميل الطلاب…" : "Loading students…"}</p> : visibleStudents.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{isRtl ? "لا يوجد طلاب" : "No students found"}</p> : visibleStudents.map((student: any) => {
+            {rosterError ? <p className="py-8 text-center text-sm text-destructive">{isRtl ? "تعذر تحميل قائمة الطلاب" : "Could not load students"}</p> : loadingRoster ? <p className="py-8 text-center text-muted-foreground">{isRtl ? "جارٍ تحميل الطلاب…" : "Loading students…"}</p> : visibleStudents.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">{isRtl ? "لا يوجد طلاب" : "No students found"}</p> : visibleStudents.map((student: any) => {
               const assignment = assignedByRegistration.get(student.id) as any;
               return <label key={student.id} className="flex cursor-pointer items-center gap-3 rounded-xl border p-3 hover:bg-muted/40">
                 <Checkbox checked={!!assignment} disabled={changeRoster.isPending} onCheckedChange={(checked) => changeRoster.mutate({ registrationId: student.id, assignment, included: checked === true })} />

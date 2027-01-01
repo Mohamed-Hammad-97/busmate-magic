@@ -1400,6 +1400,225 @@ export type Database = {
         }
         Relationships: []
       }
+      exam_line_runs: {
+        Row: {
+          created_at: string
+          departure_time: string
+          id: string
+          line_id: string
+          notes: string | null
+          run_date: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          departure_time: string
+          id?: string
+          line_id: string
+          notes?: string | null
+          run_date: string
+        }
+        Update: {
+          created_at?: string
+          departure_time?: string
+          id?: string
+          line_id?: string
+          notes?: string | null
+          run_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_line_runs_line_id_fkey"
+            columns: ["line_id"]
+            isOneToOne: false
+            referencedRelation: "exam_temporary_lines"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      exam_run_students: {
+        Row: {
+          created_at: string
+          id: string
+          registration_id: string
+          run_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          registration_id: string
+          run_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          registration_id?: string
+          run_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_run_students_registration_id_fkey"
+            columns: ["registration_id"]
+            isOneToOne: false
+            referencedRelation: "registrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exam_run_students_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "exam_line_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      exam_schedule_student_exceptions: {
+        Row: {
+          created_at: string
+          id: string
+          included: boolean
+          registration_id: string
+          schedule_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          included: boolean
+          registration_id: string
+          schedule_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          included?: boolean
+          registration_id?: string
+          schedule_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_schedule_student_exceptions_registration_id_fkey"
+            columns: ["registration_id"]
+            isOneToOne: false
+            referencedRelation: "registrations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exam_schedule_student_exceptions_schedule_id_fkey"
+            columns: ["schedule_id"]
+            isOneToOne: false
+            referencedRelation: "exam_schedules"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      exam_schedules: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          exam_date: string
+          exam_name: string
+          exam_time: string
+          grade: string
+          id: string
+          notes: string | null
+          school_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          exam_date: string
+          exam_name: string
+          exam_time: string
+          grade: string
+          id?: string
+          notes?: string | null
+          school_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          exam_date?: string
+          exam_name?: string
+          exam_time?: string
+          grade?: string
+          id?: string
+          notes?: string | null
+          school_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_schedules_school_id_fkey"
+            columns: ["school_id"]
+            isOneToOne: false
+            referencedRelation: "schools"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      exam_temporary_lines: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          driver_id: string | null
+          duration_days: number
+          id: string
+          is_active: boolean
+          name: string
+          notes: string | null
+          start_date: string
+          supervisor_id: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          driver_id?: string | null
+          duration_days?: number
+          id?: string
+          is_active?: boolean
+          name: string
+          notes?: string | null
+          start_date: string
+          supervisor_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          driver_id?: string | null
+          duration_days?: number
+          id?: string
+          is_active?: boolean
+          name?: string
+          notes?: string | null
+          start_date?: string
+          supervisor_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "exam_temporary_lines_driver_id_fkey"
+            columns: ["driver_id"]
+            isOneToOne: false
+            referencedRelation: "drivers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "exam_temporary_lines_supervisor_id_fkey"
+            columns: ["supervisor_id"]
+            isOneToOne: false
+            referencedRelation: "supervisors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       homepage_gallery: {
         Row: {
           alt_text: string | null
@@ -3054,6 +3273,10 @@ export type Database = {
       }
       can_read_conversation: {
         Args: { _conversation_id: string; _user_id: string }
+        Returns: boolean
+      }
+      can_read_exam_registration: {
+        Args: { _registration_id: string; _user_id: string }
         Returns: boolean
       }
       can_send_in_conversation: {

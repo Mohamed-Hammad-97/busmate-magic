@@ -14,6 +14,7 @@ import { Phone, MapPin, School, User, Calendar, Car, GraduationCap, Shield, Doll
 import type { Tables, Enums } from '@/integrations/supabase/types';
 import { supabase } from '@/integrations/supabase/client';
 import { isEligibleExamRegistration } from '@/lib/examPlanning';
+import { fetchAllExamRows } from '@/lib/examQueries';
 
 const db = supabase as any;
 
@@ -33,30 +34,31 @@ const RegistrationDetails: React.FC<RegistrationDetailsProps> = ({
   onOpenChange,
   registration,
 }) => {
-  const { t } = useTranslation();
-  const { data: examTimetable = [] } = useQuery({
+  const { t, i18n } = useTranslation();
+  const isRtl = i18n.language === 'ar';
+  const { data: examTimetable = [], error: examTimetableError } = useQuery({
     queryKey: ['registration-exam-timetable', registration?.id, registration?.school_id, registration?.grade, registration?.status],
     enabled: open && !!registration && isEligibleExamRegistration(registration),
     queryFn: async () => {
       if (!registration) return [];
-      const [matchingResult, exceptionResult] = await Promise.all([
-        db.from('exam_schedules').select('id, exam_name, exam_date, exam_time, notes, schools(name)')
-          .eq('school_id', registration.school_id).eq('grade', registration.grade),
-        db.from('exam_schedule_student_exceptions').select('schedule_id, included').eq('registration_id', registration.id),
+      const [matchingSchedules, exceptions] = await Promise.all([
+        fetchAllExamRows((from, to) => db.from('exam_schedules').select('id, exam_name, exam_date, exam_time, notes, schools(name)')
+          .eq('school_id', registration.school_id).eq('grade', registration.grade).order('exam_date').order('exam_time').order('id').range(from, to)),
+        fetchAllExamRows((from, to) => db.from('exam_schedule_student_exceptions').select('schedule_id, included')
+          .eq('registration_id', registration.id).order('id').range(from, to)),
       ]);
-      if (matchingResult.error) throw matchingResult.error;
-      if (exceptionResult.error) throw exceptionResult.error;
-      const exceptions = new Map((exceptionResult.data || []).map((row: any) => [row.schedule_id, row.included]));
-      const extraIds = (exceptionResult.data || []).filter((row: any) => row.included).map((row: any) => row.schedule_id)
-        .filter((id: string) => !(matchingResult.data || []).some((schedule: any) => schedule.id === id));
+      const exceptionMap = new Map(exceptions.map((row: any) => [row.schedule_id, row.included]));
+      const extraIds = exceptions.filter((row: any) => row.included).map((row: any) => row.schedule_id)
+        .filter((id: string) => !matchingSchedules.some((schedule: any) => schedule.id === id));
       let extraSchedules: any[] = [];
       if (extraIds.length) {
-        const { data, error } = await db.from('exam_schedules').select('id, exam_name, exam_date, exam_time, notes, schools(name)').in('id', extraIds);
-        if (error) throw error;
-        extraSchedules = data || [];
+        const extraIdChunks = Array.from({ length: Math.ceil(extraIds.length / 500) }, (_, index) => extraIds.slice(index * 500, (index + 1) * 500));
+        const batches = await Promise.all(extraIdChunks.map((ids) => fetchAllExamRows((from, to) => db.from('exam_schedules')
+          .select('id, exam_name, exam_date, exam_time, notes, schools(name)').in('id', ids).order('exam_date').order('exam_time').order('id').range(from, to))));
+        extraSchedules = batches.flat();
       }
-      return [...(matchingResult.data || []), ...extraSchedules]
-        .filter((schedule: any) => exceptions.has(schedule.id) ? exceptions.get(schedule.id) === true : true)
+      return [...matchingSchedules, ...extraSchedules]
+        .filter((schedule: any) => exceptionMap.has(schedule.id) ? exceptionMap.get(schedule.id) === true : true)
         .sort((a: any, b: any) => `${a.exam_date} ${a.exam_time}`.localeCompare(`${b.exam_date} ${b.exam_time}`));
     },
   });
@@ -207,10 +209,12 @@ const RegistrationDetails: React.FC<RegistrationDetailsProps> = ({
             {isEligibleExamRegistration(registration) && (
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
-                  <Calendar className="h-3.5 w-3.5" /> Exam timetable
+                  <Calendar className="h-3.5 w-3.5" /> {isRtl ? 'جدول الامتحانات' : 'Exam timetable'}
                 </h3>
-                {examTimetable.length === 0 ? (
-                  <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No exams are currently scheduled for this student.</p>
+                {examTimetableError ? (
+                  <p className="rounded-xl border border-destructive/30 p-4 text-sm text-destructive">{isRtl ? 'تعذر تحميل جدول الامتحانات.' : 'Could not load the exam timetable.'}</p>
+                ) : examTimetable.length === 0 ? (
+                  <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">{isRtl ? 'لا توجد امتحانات مجدولة حالياً لهذا الطالب.' : 'No exams are currently scheduled for this student.'}</p>
                 ) : (
                   <div className="space-y-2">
                     {examTimetable.map((exam: any) => (
@@ -218,7 +222,7 @@ const RegistrationDetails: React.FC<RegistrationDetailsProps> = ({
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Clock3 className="h-4 w-4" /></div>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold">{exam.exam_name}</p>
-                          <p className="text-xs text-muted-foreground">{exam.schools?.name} · {new Date(`${exam.exam_date}T00:00:00`).toLocaleDateString()} · {exam.exam_time?.slice(0, 5)}</p>
+                          <p className="text-xs text-muted-foreground">{exam.schools?.name} · {new Date(`${exam.exam_date}T00:00:00`).toLocaleDateString(isRtl ? 'ar-EG' : 'en-GB')} · {exam.exam_time?.slice(0, 5)}</p>
                         </div>
                       </div>
                     ))}

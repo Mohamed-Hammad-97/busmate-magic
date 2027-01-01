@@ -155,6 +155,34 @@
       "when": 1792386388854,
       "tag": "0021_reopen_daily_line_trip",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798807617518,
+      "tag": "0022_exam_timetable_and_temporary_transport",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798807642576,
+      "tag": "0023_harden_exam_helpers_and_index_creators",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798807673646,
+      "tag": "0024_require_staff_on_exam_lines",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798807814120,
+      "tag": "0025_merge_exam_roster_registration_policy",
+      "breakpoints": true
     }
   ]
 }
