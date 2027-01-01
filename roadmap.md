@@ -1,3 +1,3 @@
 # Open tasks
 
-- Finish and verify the Exams screens, registration timetable display, and assigned driver/supervisor departures. Database tables and access rules are applied; preview and browser checks remain.
+- Verify the assigned exam departure cards with a real driver or supervisor session and a run assigned to that account. The employee screens and an existing student's registration details were checked, but no assigned exam run or driver-role session exists in the current preview data.

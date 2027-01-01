@@ -12,8 +12,8 @@ function cairoToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 }
 
-function dateLabel(date: string) {
-  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+function dateLabel(date: string, isRtl: boolean) {
+  return new Date(`${date}T00:00:00`).toLocaleDateString(isRtl ? "ar-EG" : "en-GB", { weekday: "short", day: "numeric", month: "short" });
 }
 
 export function AssignedExamRuns({ driverId, supervisorId }: { driverId?: string | null; supervisorId?: string | null }) {
@@ -56,7 +56,7 @@ export function AssignedExamRuns({ driverId, supervisorId }: { driverId?: string
                 <CardHeader className="pb-2"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><CardTitle className="truncate text-base">{line?.name || (isRtl ? "خط امتحانات" : "Exam line")}</CardTitle><p className="mt-1 text-sm text-muted-foreground">{driverId ? (isRtl ? "مهمة السائق" : "Driver assignment") : (isRtl ? "مهمة المشرف" : "Supervisor assignment")}</p></div><Badge variant="secondary">{students.length} {isRtl ? "طالباً" : "students"}</Badge></div></CardHeader>
                 <CardContent className="space-y-3">
                   <div className="flex flex-wrap gap-2 text-sm">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5"><CalendarDays className="h-4 w-4 text-primary" />{dateLabel(run.run_date)}</span>
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5"><CalendarDays className="h-4 w-4 text-primary" />{dateLabel(run.run_date, isRtl)}</span>
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/50 px-2.5 py-1.5"><Clock3 className="h-4 w-4 text-primary" />{run.departure_time?.slice(0, 5)}</span>
                   </div>
                   <div className="border-t pt-3"><p className="mb-2 flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4 text-primary" />{isRtl ? "قائمة الطلاب" : "Student roster"}</p>
