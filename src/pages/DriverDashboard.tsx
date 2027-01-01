@@ -16,6 +16,7 @@ import seaterLogo from "@/assets/seater-logo.jpg";
 import { DriverChatSection } from "@/components/chat/DriverChatSection";
 import { DriverDailyLineTrips } from "@/components/tracking/DriverDailyLineTrips";
 import { DriverStudentsList } from "@/components/tracking/DriverStudentsList";
+import { AssignedExamRuns } from "@/components/exams/AssignedExamRuns";
 
 const openTripTab = (routeId: string) => {
   window.open(`/driver/trip/${routeId}`, "_blank", "noopener");
@@ -353,6 +354,7 @@ export default function DriverDashboard() {
             )}
           </TabsContent>
         </Tabs>
+        <AssignedExamRuns driverId={driverAccount?.driver_id} supervisorId={driverAccount?.supervisor_id} />
       </main>
     </div>
   );

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
@@ -9,8 +10,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Phone, MapPin, School, User, Calendar, Car, GraduationCap, Shield, DollarSign } from 'lucide-react';
+import { Phone, MapPin, School, User, Calendar, Car, GraduationCap, Shield, DollarSign, Clock3 } from 'lucide-react';
 import type { Tables, Enums } from '@/integrations/supabase/types';
+import { supabase } from '@/integrations/supabase/client';
+import { isEligibleExamRegistration } from '@/lib/examPlanning';
+
+const db = supabase as any;
 
 type Registration = Tables<'registrations'> & {
   parent_accounts: Tables<'parent_accounts'>;
@@ -29,6 +34,32 @@ const RegistrationDetails: React.FC<RegistrationDetailsProps> = ({
   registration,
 }) => {
   const { t } = useTranslation();
+  const { data: examTimetable = [] } = useQuery({
+    queryKey: ['registration-exam-timetable', registration?.id, registration?.school_id, registration?.grade, registration?.status],
+    enabled: open && !!registration && isEligibleExamRegistration(registration),
+    queryFn: async () => {
+      if (!registration) return [];
+      const [matchingResult, exceptionResult] = await Promise.all([
+        db.from('exam_schedules').select('id, exam_name, exam_date, exam_time, notes, schools(name)')
+          .eq('school_id', registration.school_id).eq('grade', registration.grade),
+        db.from('exam_schedule_student_exceptions').select('schedule_id, included').eq('registration_id', registration.id),
+      ]);
+      if (matchingResult.error) throw matchingResult.error;
+      if (exceptionResult.error) throw exceptionResult.error;
+      const exceptions = new Map((exceptionResult.data || []).map((row: any) => [row.schedule_id, row.included]));
+      const extraIds = (exceptionResult.data || []).filter((row: any) => row.included).map((row: any) => row.schedule_id)
+        .filter((id: string) => !(matchingResult.data || []).some((schedule: any) => schedule.id === id));
+      let extraSchedules: any[] = [];
+      if (extraIds.length) {
+        const { data, error } = await db.from('exam_schedules').select('id, exam_name, exam_date, exam_time, notes, schools(name)').in('id', extraIds);
+        if (error) throw error;
+        extraSchedules = data || [];
+      }
+      return [...(matchingResult.data || []), ...extraSchedules]
+        .filter((schedule: any) => exceptions.has(schedule.id) ? exceptions.get(schedule.id) === true : true)
+        .sort((a: any, b: any) => `${a.exam_date} ${a.exam_time}`.localeCompare(`${b.exam_date} ${b.exam_time}`));
+    },
+  });
 
   if (!registration) return null;
 
@@ -170,6 +201,31 @@ const RegistrationDetails: React.FC<RegistrationDetailsProps> = ({
                 ))}
               </div>
             </div>
+
+            <Separator className="bg-border/30" />
+
+            {isEligibleExamRegistration(registration) && (
+              <div>
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-2">
+                  <Calendar className="h-3.5 w-3.5" /> Exam timetable
+                </h3>
+                {examTimetable.length === 0 ? (
+                  <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">No exams are currently scheduled for this student.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {examTimetable.map((exam: any) => (
+                      <div key={exam.id} className="flex items-center gap-3 rounded-xl border border-primary/15 bg-primary/5 p-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Clock3 className="h-4 w-4" /></div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">{exam.exam_name}</p>
+                          <p className="text-xs text-muted-foreground">{exam.schools?.name} · {new Date(`${exam.exam_date}T00:00:00`).toLocaleDateString()} · {exam.exam_time?.slice(0, 5)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <Separator className="bg-border/30" />
 

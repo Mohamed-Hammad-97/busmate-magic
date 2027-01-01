@@ -69,6 +69,7 @@ const navEntries: NavEntry[] = [
   { label: "Dashboard", href: "/dashboard", icon: Home },
   { label: "Homepage", href: "/homepage-admin", icon: Globe, adminOnly: true },
   { label: "Schools", href: "/schools", icon: School, department: "operations" },
+  { label: "Exams", href: "/exams", icon: CalendarDays, department: "operations" },
   { label: "Registrations", href: "/registrations", icon: ClipboardList, multiDepartment: ["customer_support", "operations"] },
   { label: "Customers", href: "/customers", icon: Users, department: "customer_support" },
   { label: "Routes", href: "/routes", icon: MapPin },
@@ -146,6 +147,7 @@ export function Sidebar({ onMobileNavigate }: SidebarProps = {}) {
     const labelMap: Record<string, string> = {
       Dashboard: t('nav.dashboard'),
       Schools: t('nav.schools'),
+      Exams: isRtl ? 'الامتحانات' : 'Exams',
       Registrations: t('nav.registrations'),
       Customers: t('nav.customers'),
       Routes: t('nav.routes'),
